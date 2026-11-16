@@ -219,13 +219,24 @@ CAPTION_FORMATS = [
 ]
 
 
-def generate_post(persona_bible: str, theme_hint: str = None) -> dict:
+def generate_post(
+    persona_bible: str,
+    theme_hint: str = None,
+    banned_pillars: list = None,
+    banned_formats: list = None,
+) -> dict:
     """Ask Claude for a JSON-structured post: caption + short on-image text-card line.
 
     theme_hint is an optional short, original mood/theme description (never
     the track's actual lyrics -- those aren't passed to the model) used to
     loosely inspire this post when it's set to a specific song, without
-    quoting or echoing the song's own words."""
+    quoting or echoing the song's own words.
+
+    banned_pillars/banned_formats are the exact values pulled programmatically
+    from the continuity log's last 3 entries (see _recent_pillars_and_formats)
+    and spelled out explicitly here, rather than leaving "check the log"
+    entirely to the model -- the log is long, and relying on the model to
+    self-audit it let the same pillar run for 11 posts in a row in practice."""
     formats_block = "\n".join(f"- {f}" for f in CAPTION_FORMATS)
     system = (
         "You are the autonomous content generator for the Camp Yeti Instagram "
@@ -241,9 +252,19 @@ def generate_post(persona_bible: str, theme_hint: str = None) -> dict:
         "paraphrase closely, or echo any specific words/phrases from the "
         "track itself.\n" if theme_hint else ""
     )
+    banned_pillars_block = (
+        f"\nDo NOT use these pillars -- each was used in one of the last 3 "
+        f"posts: {', '.join(banned_pillars)}.\n" if banned_pillars else ""
+    )
+    banned_formats_block = (
+        f"\nDo NOT use these structural formats -- each was used in one of "
+        f"the last 3 posts: {', '.join(banned_formats)}.\n" if banned_formats else ""
+    )
     user = (
         f"PERSONA BIBLE:\n{persona_bible}\n"
-        f"{theme_block}\n"
+        f"{theme_block}"
+        f"{banned_pillars_block}"
+        f"{banned_formats_block}\n"
         "Generate today's post. Pick a pillar not used in the last 3 log entries. "
         "Separately, pick a structural FORMAT not used in the last 3 log entries "
         f"(check the log's 'format:' field) from:\n{formats_block}\n\n"
@@ -1078,6 +1099,25 @@ def append_log(entry: dict):
     PERSONA_PATH.write_text(text)
 
 
+_LOG_PILLAR_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} \| pillar: (.+?) \|", re.MULTILINE)
+_LOG_FORMAT_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} \|.*? format: (.+?) \|", re.MULTILINE)
+
+
+def _recent_pillars_and_formats(count: int = 3) -> tuple:
+    """Parses the continuity log and returns (recent_pillars, recent_formats)
+    -- the pillar/format values of the last `count` logged entries. Used to
+    tell generate_post explicitly what's banned, rather than trusting the
+    model to re-derive it from the full log text every run (see
+    generate_post's docstring for why that wasn't reliable). Early log lines
+    predate the 'format:' field, so recent_formats can come up shorter than
+    count if those are still within the window -- that's fine, it just means
+    fewer formats get banned."""
+    text = PERSONA_PATH.read_text()
+    recent_pillars = [p.strip() for p in _LOG_PILLAR_RE.findall(text)[-count:]]
+    recent_formats = [f.strip() for f in _LOG_FORMAT_RE.findall(text)[-count:]]
+    return recent_pillars, recent_formats
+
+
 def _last_post_date() -> "datetime.date":
     """Parses the continuity log's most recent dated entry."""
     text = PERSONA_PATH.read_text()
@@ -1132,16 +1172,41 @@ def main():
         return
 
     persona_bible = PERSONA_PATH.read_text()
+    recent_pillars, recent_formats = _recent_pillars_and_formats()
 
     for attempt in range(3):
         try:
-            post = generate_post(persona_bible)
-            break
+            post = generate_post(
+                persona_bible,
+                banned_pillars=recent_pillars,
+                banned_formats=recent_formats,
+            )
         except Exception as e:
             if attempt == 2:
                 notify_owner(f"Post generation failed 3x: {e}")
                 sys.exit(1)  # fail the run visibly -- a silent 'success' with nothing posted is how gaps go unnoticed
             time.sleep(2)
+            continue
+
+        # Enforce the no-repeat-in-last-3 rule in code, not just in the
+        # prompt -- the continuity log shows this got ignored for 11 posts
+        # in a row (same pillar, 2026-09-07 through 2026-10-14) when it was
+        # prompt-only. Retry on a violation same as a generation error.
+        repeat_pillar = post.get("pillar_used") in recent_pillars
+        repeat_format = post.get("format_used") in recent_formats
+        if repeat_pillar or repeat_format:
+            if attempt == 2:
+                notify_owner(
+                    "Post generation kept repeating a recent pillar/format "
+                    f"3x (last attempt: pillar={post.get('pillar_used')!r}, "
+                    f"format={post.get('format_used')!r}, recently used: "
+                    f"pillars={recent_pillars}, formats={recent_formats})"
+                )
+                sys.exit(1)
+            time.sleep(2)
+            continue
+
+        break
 
     try:
         video_path = build_video(post["image_text"], pillar=post.get("pillar_used"))

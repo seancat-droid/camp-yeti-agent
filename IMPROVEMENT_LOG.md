@@ -78,3 +78,73 @@ if the owner has made a call on the above by then, the next video-quality
 run could prototype a second provider (Kling, for the character-consistency
 claim) for comparison, or build the multi-clip chaining needed to hit full
 reel length.
+
+---
+
+## 2026-11-16 -- Area 2: Engagement
+
+**What I found:** Reading the continuity log at the bottom of
+`camp_yeti_persona_bible.md` to look for improvement opportunities in
+posting variety turned up a real repetition bug. The posting system prompt
+and `generate_post()`'s own instructions tell Claude to "pick a pillar/format
+not used in the last 3 log entries," but that was a prompt-only instruction
+with zero code-level enforcement -- nothing in `camp_yeti_poster.py` actually
+checked the model's answer against the log. In practice this failed
+silently: the log shows pillar **"Lore drops" used for 11 consecutive posts**
+(2026-09-07 through 2026-10-14), including two separate runs of
+back-to-back-to-back *identical* `new_lore` text (2026-09-16/19/22, and
+2026-09-25/28). That's a month of followers seeing effectively the same joke
+shape repeat, which directly undercuts the "variety keeps it from feeling
+generated" goal the persona bible states for the pillar rotation.
+
+**What changed (small, free, reversible, in `camp_yeti_poster.py` only):**
+1. Added `_recent_pillars_and_formats()`, which parses the continuity log
+   with regex and returns the actual pillar/format values of the last 3
+   logged entries (verified against the real log: correctly returns
+   `['Boundary bits', 'Grumpy-thirsty one-liners', 'Grumpy-thirsty
+   one-liners']` / `['rule-of-three build', 'single blunt line', 'single
+   blunt line']` for the current log tail).
+2. `generate_post()` now takes `banned_pillars`/`banned_formats` and spells
+   them out explicitly in the prompt ("Do NOT use these pillars/formats --
+   each was used in one of the last 3 posts: ...") instead of relying on the
+   model to re-derive the same thing by reading the whole log text itself.
+3. `main()`'s existing 3-attempt generation retry loop (previously only
+   retried on exceptions) now also rejects and retries when the model's
+   returned `pillar_used`/`format_used` is still in the banned lists,
+   escalating via `notify_owner` + nonzero exit if all 3 attempts repeat --
+   same failure-visibility pattern already used for the other generation
+   failure modes in that loop.
+
+Confirmed `python3 -m py_compile` passes on all four `.py` files in the repo,
+and sanity-checked the new regexes against the real persona bible log
+standalone (see above -- matches the last 3 entries exactly). Did not
+run a real post (needs live API keys/secrets this environment doesn't have
+and shouldn't use for a real publish); the code path through `generate_post`
+and the retry loop was read through manually for correctness instead.
+
+**What still needs the human owner's decision:** Nothing -- this is a pure
+bug fix with no behavior change when the model already obeys the rule, and
+a safety net when it doesn't. Worth an eyeball on the next few log entries
+after this ships, to confirm the pillar/format actually varies now.
+
+Also noted, not yet acted on: `handled_comments.json` and `handled_dms.json`
+only ever grow (IDs are added, never pruned), and the comment-reply workflow
+(`camp_yeti_reply.yml`) is currently schedule-disabled (manual
+`workflow_dispatch` only, per its own header comment about API-credit
+burn), with DM auto-replies additionally blocked entirely by Meta's
+UK/EU regional API restriction. So this run focused on the poster's caption
+variety (which runs daily and is unaffected by those restrictions) rather
+than `camp_yeti_replier.py`/`camp_yeti_dm_replier.py` internals, since
+changes there currently can't be observed running on schedule.
+
+**Next run should pick up:** Area 3 (Growth strategy) -- research hashtag
+strategy, posting-time optimization, cross-promotion ideas, write findings
+to `GROWTH_NOTES.md`. After that, back to Area 1 (Video quality) -- revisit
+whether the owner has decided on the Runway/Kling question from the last
+video-quality run. A future Area-2 run, once the comment-reply workflow is
+back on a schedule (or DM access unblocks), should look at pruning the
+ever-growing `handled_comments.json`/`handled_dms.json` state files and at
+making `notify_owner()` in both repliers (and the poster) actually reach the
+owner (currently a `print()` placeholder in all three scripts) -- e.g.
+writing escalations to a committed `ESCALATIONS.md` the owner can check,
+rather than only to Action run logs.
