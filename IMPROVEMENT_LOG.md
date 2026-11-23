@@ -148,3 +148,60 @@ making `notify_owner()` in both repliers (and the poster) actually reach the
 owner (currently a `print()` placeholder in all three scripts) -- e.g.
 writing escalations to a committed `ESCALATIONS.md` the owner can check,
 rather than only to Action run logs.
+
+---
+
+## 2026-11-23 -- Area 3: Growth strategy
+
+Per rotation, picked up Area 3 (last run covered Area 2 on 2026-11-16).
+Pure research this run -- no code changes, nothing auto-activated, per the
+area's own scope ("you cannot execute growth actions yourself").
+
+**What I did:** researched current (late-2025/2026) Instagram hashtag
+rules, posting-time data, and cross-promotion options, grounded against
+this account's actual code/config rather than generic advice. Full writeup
+with sources in the new `GROWTH_NOTES.md`. Highlights:
+
+1. **Hashtags:** Instagram capped hashtags at 5/post starting ~Dec 2025
+   (down from 30) to fight spam -- we're already compliant (`#CAMPYETI` +
+   "one or two theme tags max" per the system prompt doc, though the actual
+   generation prompt in `camp_yeti_poster.py` says "at most one" -- the two
+   have drifted slightly out of sync; worth a one-line consistency fix in
+   a future Area 2 run, not fixed here since this run is research-only).
+2. **Posting time:** the existing 18:30 UTC cron already lands inside the
+   UK evening engagement peak (5-11pm) that the best available UK-specific
+   data points to -- no change recommended. Flagged a real structural
+   tradeoff instead: the deliberately-random 2/3-day posting gap (built in
+   a prior run to avoid feeling mechanical) means posts land on weaker
+   weekdays sometimes too, as a side effect nobody explicitly chose --
+   written up as an owner decision point, not fixed.
+3. **Cross-promotion:** checked the `camp-yeti-portal` chat site's
+   `static/index.html` and found zero mention of Instagram anywhere in it
+   -- the chat website/WhatsApp bot and the Instagram account don't appear
+   to point at each other at all. Flagged as the most concrete, free,
+   zero-signup opportunity found this run. Also wrote up Instagram's native
+   Collab-post feature as a free option for cross-promoting with *other
+   fictional-character* accounts specifically (sidesteps the real-person
+   Hard No entirely, since it's two characters interacting) -- finding
+   candidate accounts needs a human, which is outside this agent's scope.
+
+**What still needs the human owner's decision (see `GROWTH_NOTES.md` for
+full detail):**
+1. Whether to nudge the posting-gap mechanism to dodge weaker weekdays, vs.
+   keeping it fully random for the "doesn't feel mechanical" quality.
+2. Whether/how to link the Instagram bio and the `camp-yeti-portal` chat
+   site to each other -- the code-side change (adding a link on the
+   website) would be trivial and free, but needs the owner to confirm the
+   real live IG bio URL/handle first, which this agent can't see.
+3. Whether to pursue Collab-post cross-promotion with other character
+   accounts -- needs a human to find and approach candidates.
+
+**Next run should pick up:** Area 1 (Video quality) -- revisit whether the
+owner has made a call on the Runway/Kling AI-video question from the
+2026-11-09 run. After that, Area 2 (Engagement) -- pick up the
+`handled_comments.json`/`handled_dms.json` pruning and `notify_owner()`
+real-delivery items noted in the 2026-11-16 entry, plus the hashtag-prompt
+wording consistency fix noted in point 1 above. Then Area 3 again -- check
+whether the owner acted on any of this run's three decision points, and
+if the duet/remix cross-promotion research gap (noted in `GROWTH_NOTES.md`)
+is still worth chasing.
