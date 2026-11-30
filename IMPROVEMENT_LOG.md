@@ -205,3 +205,124 @@ wording consistency fix noted in point 1 above. Then Area 3 again -- check
 whether the owner acted on any of this run's three decision points, and
 if the duet/remix cross-promotion research gap (noted in `GROWTH_NOTES.md`)
 is still worth chasing.
+
+---
+
+## 2026-11-30 -- Area 1: Video quality
+
+Per rotation, picked up Area 1. Checked first whether the owner had acted on
+the 2026-11-09 Runway decision: `CAMP_YETI_AI_VIDEO_PROVIDER` /
+`RUNWAY_API_KEY` are still unset everywhere in the repo and the Actions
+workflow (`.github/workflows/camp_yeti_post.yml` has no mention of either),
+so nothing has been activated -- no decision yet, as expected. This run did
+two things: re-checked the Runway research for staleness, and shipped the
+multi-clip chaining fix flagged as the open item in the 2026-11-09 entry.
+
+**Re-checked research (still no live API access -- `docs.dev.runwayml.com`
+and `runwayml.com` both fail DNS resolution in this environment's network
+allowlist, confirmed by two separate attempts this run):**
+1. Gen-4 Turbo (the model this prototype targets) is now explicitly Runway's
+   *previous* generation -- Runway's Help Center docs for it carry a "this
+   covers an older generation of Runway models" banner. The current
+   flagship is **Gen-4.5** (shipped ~Feb 2026), reportedly ~12 credits/sec
+   (exact credit->USD rate not independently confirmed). Didn't switch the
+   prototype to it this run -- see decision point below.
+2. Good news on the "unverified field names" caveat from the first run:
+   several third-party doc sites quoting Runway's own getting-started guide
+   show Gen-4.5's examples using the *same* `promptImage`/`promptText`/
+   `ratio`/`duration` field names this file already uses for gen4_turbo --
+   the request schema is shared across the model family, not something
+   that's likely to have silently rotted under gen4_turbo specifically.
+   Multiple independent sources also now confirm `"832:1104"` (the ratio
+   this file requests) is a real enum value for gen4_turbo's
+   image-to-video endpoint, and that gen4_turbo takes only 5 or 10 as
+   `duration`. Meaningfully more confidence than last run, still not a
+   substitute for a real test call.
+3. Checked whether Gen-4.5 lifts the 10s-per-call cap that motivated
+   clip-chaining (point below) -- it doesn't. Third-party sources agree
+   Gen-4.5 image-to-video is also capped at 10s per generation. So chaining
+   is worth having regardless of which model the owner eventually picks.
+4. Did not find anything usable on Kling's API request schema (official
+   docs didn't surface in search; only pricing-blog aggregators, which
+   disagree with each other and say nothing about endpoint field names or
+   the character-consistency claim). Didn't prototype a second provider
+   this run since writing untested request code from zero schema confidence
+   seemed worse than not writing it -- flagging for whoever next wants to
+   spend a run specifically hunting for Kling's real API reference.
+
+**What changed (small, free, reversible, in `ai_video_backend.py` only --
+`camp_yeti_poster.py`'s `build_video()` call site needed no changes since
+`build_ai_video_clip()`'s signature didn't change):**
+1. `build_ai_video_clip()` now chains clips instead of generating a single
+   capped-at-10s clip: it generates the first ~10s clip from the still
+   frame, extracts that clip's last frame with ffmpeg
+   (`-sseof -1 ... -update 1`), feeds that frame back in as the reference
+   image for a second Runway call with a "continue the exact same motion"
+   suffix on the prompt, and concatenates the clips with ffmpeg's
+   `concat` filter (re-encodes, so it tolerates the minor codec/timestamp
+   differences between two separately-generated clips that the `concat`
+   *demuxer*'s stream-copy mode is picky about). Capped at
+   `MAX_CHAIN_CLIPS = 3` (30s) as a sanity ceiling -- this account's actual
+   16s reel target only ever needs 2 clips (10s + a shorter tail).
+2. Fixed a rounding bug this introduced and then caught in testing:
+   `_call_runway`'s existing "5 or 10 seconds, whichever is nearer" rounding
+   (`duration = 10 if duration_seconds > 7 else 5`) rounds a 6-second tail
+   *down* to 5, which left the chained output 1s short of the 16s target
+   with no way to recover those seconds (the final mux step can only trim,
+   not extend). Changed the cutoff to `> 5` so it rounds up instead --
+   any overshoot gets trimmed for free by the existing `-t duration_seconds`
+   step, but a shortfall was unrecoverable. Confirmed with a full dry run
+   (see below) that this produces an exact 16.0s final clip.
+3. Added the explicit `-t str(duration_seconds)` trim to the final ffmpeg
+   mux command, so the output duration is deterministic (previously relied
+   only on `-shortest` against the music track, which only coincidentally
+   produced the right length).
+
+**How I tested this (no Runway API key in this environment, so no real
+money was spent and no real API call was made):** monkeypatched
+`_call_runway`/`_download` to generate local solid-color ffmpeg clips of the
+requested lengths instead of calling the network, then ran the full
+`build_ai_video_clip()` end-to-end with `duration_seconds=16` against a real
+music file from `music/`. Confirmed: (a) `_extract_last_frame` and
+`_concat_videos` each work correctly against real ffmpeg output (checked
+with `ffprobe`), (b) the chain makes exactly 2 calls (10s, then a rounded-up
+10s for the 6s remainder) as expected, (c) the final muxed output is
+exactly `1080x1350` and exactly `16.000000`s per `ffprobe`. This validates
+the ffmpeg plumbing and the chaining/rounding logic; it does *not* validate
+the actual Runway request/response field names against a live server --
+that still needs a real API key, which this agent will not acquire per the
+hard rule against signing up for paid services. `python3 -m py_compile`
+passes on all four `.py` files in the repo.
+
+**What still needs the human owner's decision (nothing auto-activated --
+`CAMP_YETI_AI_VIDEO_PROVIDER`/`RUNWAY_API_KEY` remain unset everywhere):**
+1. Same core decision as the 2026-11-09 run: whether AI video generation is
+   worth the per-post cost at all vs. the current free local-animation
+   pipeline. Chaining 2 clips to hit 16s roughly doubles the per-post Runway
+   cost estimated last run (was ~$0.50-0.80/post for one 10s clip at
+   gen4_turbo's ~$0.05/sec; a 16s chained result is closer to the full 16s
+   x $0.05 = ~$0.80/post, since the second call now deliberately generates
+   a full 10s instead of a cheaper partial one) -- so call it roughly
+   **$0.80-1.00/post**, or very roughly **$10-13/month** at this account's
+   posting cadence. Re-confirm against Runway's actual current pricing page
+   before budgeting for real.
+2. Whether to stay on gen4_turbo (legacy but still available, schema fairly
+   well-confirmed now) or move the prototype to gen4.5 (current flagship,
+   unclear exact pricing/field-list confirmation) once a human can actually
+   test against the live API.
+3. Still unverified: the real Runway request/response field names, since
+   this environment cannot reach `docs.dev.runwayml.com` or `runwayml.com`
+   to confirm them directly. Whoever activates this should do one real test
+   call against a throwaway image before trusting it in the live pipeline.
+
+**Next run should pick up:** Area 2 (Engagement) -- per the existing
+rotation and the carried-forward items from the 2026-11-16 and 2026-11-23
+entries: `handled_comments.json`/`handled_dms.json` pruning, making
+`notify_owner()` actually reach the owner (e.g. an `ESCALATIONS.md`) instead
+of only `print()`-ing, and the hashtag-prompt "at most one" vs. "one or two"
+wording mismatch between `camp_yeti_poster.py` and
+`camp_yeti_agent_system_prompt.md`. After that, Area 3 again. Then back to
+Area 1 -- if the owner still hasn't decided on activation by then, a good
+use of that run would be specifically hunting for Kling's real API
+reference (this run couldn't find one) so a second provider can actually be
+prototyped for comparison, rather than re-researching Runway again.
