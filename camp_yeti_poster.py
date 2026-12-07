@@ -38,6 +38,8 @@ import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+
+from camp_yeti_escalations import notify_owner as _notify_owner
 from pathlib import Path
 
 import requests
@@ -279,8 +281,8 @@ def generate_post(
         "declaring, in her voice per the Voice Rules section, in the format "
         "you picked.\n\n"
         "caption is the separate Instagram post caption (different text, not "
-        "just a repeat of image_text) -- 1-4 lines, #CAMPYETI plus at most one "
-        "or two theme tags."
+        "just a repeat of image_text) -- 1-4 lines, #CAMPYETI plus one or "
+        "two theme tags max, no hashtag stuffing."
     )
     raw = call_claude(system, user)
     raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
@@ -1161,8 +1163,10 @@ def _record_posting_gap():
 
 
 def notify_owner(message: str):
-    """Wire this to email/Slack/SMS -- whatever reaches you. Placeholder: prints."""
-    print(f"[ESCALATION] {message}")
+    """Prints (for the Action run log) and appends to ESCALATIONS.md (for
+    the owner to actually read -- see camp_yeti_escalations.py). Wire this
+    to email/Slack/SMS too if you want a push notification as well."""
+    _notify_owner(message, source="poster")
     # e.g. requests.post(SLACK_WEBHOOK_URL, json={"text": message})
 
 

@@ -20,8 +20,11 @@ Run this on a schedule (see .github/workflows/camp_yeti_reply.yml).
 
 import os
 import json
+import datetime
 import requests
 from pathlib import Path
+
+from camp_yeti_escalations import notify_owner as _notify_owner
 
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 META_PAGE_ACCESS_TOKEN = os.environ["META_PAGE_ACCESS_TOKEN"]
@@ -37,6 +40,14 @@ ANTHROPIC_MODEL = "claude-sonnet-4-6"
 
 RECENT_MEDIA_LIMIT = 25  # how many of the most recent posts to check for new comments
 COMMENTS_PER_MEDIA_LIMIT = 50
+
+# A comment ID can only ever reappear in fetch_new_comments() while its post
+# is still within the RECENT_MEDIA_LIMIT most-recent-posts window -- once a
+# post ages out of that window, its comment IDs can never resurface, so
+# there's no reason to keep remembering them forever. 120 days is a big
+# margin over how long 25 posts could plausibly take to age out even at a
+# slow posting cadence.
+HANDLED_ID_RETENTION_DAYS = 120
 
 
 def _raise_with_body(resp: requests.Response):
@@ -67,14 +78,28 @@ def call_claude(system_prompt: str, user_prompt: str) -> str:
     return "".join(b["text"] for b in data["content"] if b["type"] == "text")
 
 
-def load_handled_ids() -> set:
-    if HANDLED_COMMENTS_PATH.exists():
-        return set(json.loads(HANDLED_COMMENTS_PATH.read_text()))
-    return set()
+def load_handled_ids() -> dict:
+    """Returns {comment_id: iso_date_first_handled}. Also reads the old
+    plain-list format transparently (pre-dates the pruning added here),
+    backfilling today's date so those entries still age out on schedule
+    instead of lingering forever."""
+    if not HANDLED_COMMENTS_PATH.exists():
+        return {}
+    data = json.loads(HANDLED_COMMENTS_PATH.read_text())
+    if isinstance(data, list):
+        today = datetime.date.today().isoformat()
+        return {comment_id: today for comment_id in data}
+    return data
 
 
-def save_handled_ids(ids: set):
-    HANDLED_COMMENTS_PATH.write_text(json.dumps(sorted(ids), indent=2))
+def save_handled_ids(handled: dict):
+    """Prunes entries older than HANDLED_ID_RETENTION_DAYS before saving --
+    see the constant's comment for why that's safe."""
+    cutoff = (
+        datetime.date.today() - datetime.timedelta(days=HANDLED_ID_RETENTION_DAYS)
+    ).isoformat()
+    pruned = {cid: date for cid, date in handled.items() if date >= cutoff}
+    HANDLED_COMMENTS_PATH.write_text(json.dumps(pruned, indent=2, sort_keys=True))
 
 
 def fetch_new_comments() -> list:
@@ -148,14 +173,16 @@ def post_reply(comment_id: str, text: str) -> dict:
 
 
 def notify_owner(message: str):
-    """Wire this to email/Slack/SMS -- whatever reaches you. Placeholder: prints."""
-    print(f"[ESCALATION] {message}")
+    """Prints (for the Action run log) and appends to ESCALATIONS.md (for
+    the owner to actually read -- see camp_yeti_escalations.py)."""
+    _notify_owner(message, source="replier")
 
 
 def main():
     persona_bible = PERSONA_PATH.read_text()
     system_prompt = SYSTEM_PROMPT_PATH.read_text()
     handled_ids = load_handled_ids()
+    today = datetime.date.today().isoformat()
 
     comments = fetch_new_comments()
     new_comments = [c for c in comments if c["id"] not in handled_ids]
@@ -169,7 +196,7 @@ def main():
 
         if decision["action"] == "skip":
             notify_owner(f"Skipped comment {comment['id']}: {decision.get('reason')}")
-            handled_ids.add(comment["id"])
+            handled_ids[comment["id"]] = today
             continue
 
         try:
@@ -179,7 +206,7 @@ def main():
             notify_owner(f"Failed to post reply to comment {comment['id']}: {e}")
             continue
 
-        handled_ids.add(comment["id"])
+        handled_ids[comment["id"]] = today
 
     save_handled_ids(handled_ids)
 

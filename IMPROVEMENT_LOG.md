@@ -326,3 +326,92 @@ Area 1 -- if the owner still hasn't decided on activation by then, a good
 use of that run would be specifically hunting for Kling's real API
 reference (this run couldn't find one) so a second provider can actually be
 prototyped for comparison, rather than re-researching Runway again.
+
+---
+
+## 2026-12-07 -- Area 2: Engagement
+
+Per rotation, picked up Area 2 and cleared all three carried-forward items
+from the 2026-11-16/11-23 entries.
+
+**What changed (small, free, reversible, all local-file/code -- no new
+secrets, no new services):**
+
+1. **`notify_owner()` now actually reaches somewhere a human would look.**
+   Added `camp_yeti_escalations.py`, a small shared module used by
+   `camp_yeti_poster.py`, `camp_yeti_replier.py`, and
+   `camp_yeti_dm_replier.py`. Each script's `notify_owner()` still prints
+   (so Action run logs are unaffected) and now also appends a timestamped,
+   source-tagged line to a new `ESCALATIONS.md` at the repo root (seeded
+   with a header so `git add` never hits a missing-file error on the very
+   first run). Updated `camp_yeti_post.yml` and `camp_yeti_reply.yml`'s
+   existing "commit state back" steps to also `git add ESCALATIONS.md`,
+   following the exact same pattern already used for
+   `posting_state.json`/`handled_comments.json`. `camp_yeti_dm_replier.py`
+   isn't wired into any workflow yet (still blocked on the Meta UK/EU DM
+   API restriction noted in the 2026-11-16 entry), so its escalations
+   won't be committed until it is -- same limitation as before, just not
+   newly introduced here.
+
+2. **`handled_comments.json`/`handled_dms.json` no longer grow forever.**
+   Both files now store `{id: iso_date_first_handled}` instead of a bare
+   list, and `save_handled_ids()` prunes anything older than
+   `HANDLED_ID_RETENTION_DAYS = 120` on every save. That's safe because a
+   comment ID can only reappear in `fetch_new_comments()` while its post is
+   still inside the `RECENT_MEDIA_LIMIT=25`-post fetch window (120 days is
+   a big margin over how long 25 posts take to age out at this account's
+   cadence), and a DM ID can only reappear in `fetch_new_messages()` while
+   its conversation is inside `RECENT_CONVERSATIONS_LIMIT=50` and still
+   within that conversation's `MESSAGES_PER_CONVERSATION_LIMIT=20`-message
+   tail. Both `load_handled_ids()` functions transparently migrate the old
+   plain-list format (backfilling today's date) so the next run after this
+   ships doesn't need any manual state-file edit.
+
+3. **Hashtag-prompt wording fixed.** `camp_yeti_poster.py`'s
+   `generate_post()` prompt said "#CAMPYETI plus at most one or two theme
+   tags" -- a garbled mix of two different phrasings flagged in the
+   2026-11-23 entry. Changed to "#CAMPYETI plus one or two theme tags max,
+   no hashtag stuffing," matching
+   `camp_yeti_agent_system_prompt.md`'s existing wording exactly. No
+   behavior change expected (both readings implied the same ~2-3 hashtag
+   cap, comfortably under Instagram's 5-hashtag limit per the
+   2026-11-23 `GROWTH_NOTES.md` research), just removes the ambiguity for
+   whichever model reads the prompt.
+
+**How I tested this:** `python3 -m py_compile` passes on all five `.py`
+files in the repo (including the new `camp_yeti_escalations.py`). Wrote an
+isolated throwaway script (not committed) that round-trips the old
+list-format migration and the 120-day pruning logic against fake dates,
+and calls `camp_yeti_escalations.notify_owner()` against a temp path --
+confirmed: (a) `['a','b','c']` migrates to today's date for all three IDs,
+(b) a 200-day-old entry gets pruned on save while a 5-day-old one survives,
+(c) the escalation line lands in the file with the right source tag. Did
+not run a real post/reply/DM cycle (needs live API keys this environment
+doesn't have and shouldn't acquire).
+
+**What still needs the human owner's decision:** Nothing from this run --
+all three were carried-forward bug/gap fixes with no behavior change beyond
+"escalations are now visible in a committed file" and "state files stop
+growing forever," not new tradeoffs.
+
+Also noted, not yet acted on: the comment-reply workflow
+(`camp_yeti_reply.yml`) remains schedule-disabled (manual
+`workflow_dispatch` only) and DM auto-replies remain fully blocked by
+Meta's UK/EU regional restriction, same as every prior run's note -- so the
+escalation/pruning fixes in `camp_yeti_dm_replier.py` specifically are
+untested against any real traffic and will stay that way until one of
+those two blockers lifts.
+
+**Next run should pick up:** Area 3 (Growth strategy) -- per rotation,
+check whether the owner has acted on any of the three `GROWTH_NOTES.md`
+decision points from 2026-11-23 (posting-gap weekday nudge, IG/portal
+cross-linking, Collab-post research), and whether the duet/remix
+cross-promotion research gap noted there is still worth chasing. After
+that, Area 1 (Video quality) -- revisit the Runway/Kling activation
+decision from the 2026-11-09/11-30 entries, and if still undecided, spend
+that run specifically hunting for Kling's real API reference so a second
+provider can be prototyped for comparison. Then Area 2 again -- at that
+point, re-check whether `camp_yeti_reply.yml`'s schedule or the Meta DM
+restriction has changed, since that would finally make the
+`camp_yeti_dm_replier.py` changes in this entry observable running for
+real.

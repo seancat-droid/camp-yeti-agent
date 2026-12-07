@@ -56,14 +56,16 @@ jobs:
         run: python camp_yeti_poster.py
 
       # The script edits the persona bible's continuity log and the
-      # posting-cadence state file locally -- commit those back so the
-      # next run sees them. On a skip day neither file changes, so this
-      # is a harmless no-op.
-      - name: Commit updated continuity log and posting state
+      # posting-cadence state file locally, and may append to
+      # ESCALATIONS.md on a failure -- commit those back so the next run
+      # (and the owner, for ESCALATIONS.md) sees them. On a skip day with
+      # no escalation, none of these files change, so this is a harmless
+      # no-op.
+      - name: Commit updated continuity log, posting state, and escalations
         run: |
           git config user.name "camp-yeti-bot"
           git config user.email "actions@github.com"
-          git add camp_yeti_persona_bible.md posting_state.json
-          git diff --staged --quiet || git commit -m "Update continuity log and posting state"
+          git add camp_yeti_persona_bible.md posting_state.json ESCALATIONS.md
+          git diff --staged --quiet || git commit -m "Update continuity log, posting state, and escalations"
           git pull --rebase origin main
           git push
