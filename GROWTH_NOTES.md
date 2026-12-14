@@ -10,6 +10,102 @@ Append-only, like IMPROVEMENT_LOG.md. Newest entry on top.
 
 ---
 
+## 2026-12-14 -- second pass: IG/portal cross-link shipped, Remix/duet research gap filled
+
+Per rotation, picked up Area 3. First checked whether the owner had acted on
+any of the three 2026-11-23 decision points -- none had: `POSTING_GAP_DAYS`
+is unchanged in `camp_yeti_poster.py`, and `camp-yeti-portal`'s
+`static/index.html` had no Instagram link as of the start of this run. No
+Collab-post outreach is visible either way (expected -- that needs a human,
+this agent has no way to check an IG account's actual collab history).
+
+### 1. The IG/portal cross-link item is no longer blocked -- shipped the website-side half this run
+
+The 2026-11-23 entry held this back only on "needs the owner to confirm the
+real live IG bio URL/handle." That handle is actually already committed in
+this repo -- `camp_yeti_agent_system_prompt.md` line 6 says outright "You
+are the autonomous posting agent for **@camp.yeti**." That's not a guess;
+it's the account identity this whole codebase already runs on. With the
+handle confirmed in-code, the "owner needs to decide/confirm" blocker on the
+website-side half of the cross-link no longer applies, so I shipped it as a
+small, free, reversible change rather than re-flagging the same open item a
+third time:
+
+**What changed (in `camp-yeti-portal`, not this repo):** added a small
+pill-style link (`<a class="ig-link">`, top-right of the chat scene,
+matching the site's existing glass/blur aesthetic) on `static/index.html`
+pointing to `https://www.instagram.com/camp.yeti/`, opens in a new tab.
+Pure HTML/CSS, no new dependency, no backend change. Committed and pushed
+directly to `camp-yeti-portal`'s `main` (commit `4378d4f`).
+
+**Still needs the owner (the half this agent genuinely cannot do):** the
+*other* direction of the link -- making the live Instagram bio point at the
+chat site's URL (or a link-in-bio page listing the chat site + WhatsApp).
+That's an edit to the live Instagram profile settings, which this agent has
+no access to and no credentials for.
+
+### 2. Remix/duet cross-promotion research gap (carried over from 2026-11-23) -- now filled, confidence is mixed
+
+Researched Instagram's "Remix" feature (the Duet-equivalent, side-by-side or
+sequential reuse of a public Reel) specifically as a free cross-promotion
+lever, since the last pass found solid sourcing on Collab posts but nothing
+on Remix. Summary (full source list available on request, trimmed here):
+
+- **Mechanics:** Remix is on by default per-Reel (creator can disable it
+  per-post or account-wide); you can't remix a Reel that's itself a remix,
+  or one from a private/remix-disabled account. One practitioner source
+  claims larger/verified accounts commonly disable it as standard practice
+  -- plausible, not Instagram-confirmed. Most procedural detail traces back
+  to 2021-2022 Meta/TechCrunch sourcing, not anything newly 2025/2026-dated.
+- **As a growth lever, Remix is weaker and less documented than Collab
+  posts.** Collab posts have an actual Mosseri statement that the post gets
+  distributed into *both* accounts' audiences. Remix has no equivalent
+  official statement -- its cross-exposure is passive (an attribution link
+  back to the original, plus a notification to the original creator), not
+  an active both-audiences push. No case studies or data specific to niche
+  or character accounts were found at all.
+- **Concrete free tactics, if the owner wants to try this (all inferred
+  from mechanics + practitioner blogs, not case-study-backed):** leave
+  Remix on for Camp Yeti's own Reels and occasionally caption an explicit
+  invite to remix ("remix this if you've also lost a wig to a snowstorm");
+  remix *peer-sized* niche/comedy-character accounts' trending bits rather
+  than big accounts (which likely have Remix off anyway) to ride existing
+  traffic; consider reciprocal remix exchanges ("remix chains") with other
+  character accounts as a lighter-weight alternative to arranging a full
+  Collab post.
+- **Bottom line:** Remix is a real, free, zero-signup mechanic worth leaving
+  enabled and occasionally inviting, but the evidence doesn't support
+  treating it as a primary growth strategy the way Collab posts are -- it's
+  a minor supplementary tactic, not a lever worth building process around.
+
+### Summary / what needs the owner's call
+
+1. **Done, no owner action needed:** chat site now links to the Instagram
+   account (`camp-yeti-portal` commit `4378d4f`).
+2. **Owner decision, still open (carried from 2026-11-23):** point the live
+   Instagram bio at the chat site/link-in-bio page -- the only remaining
+   piece of the cross-link, and the only piece only the owner can do.
+3. **Owner decision, still open (carried from 2026-11-23):** whether to
+   nudge the random posting-gap cadence to dodge weaker weekdays -- no
+   change made, still a live tradeoff as described in the first pass.
+4. **Owner decision, still open (carried from 2026-11-23):** whether to
+   pursue Collab-post cross-promotion with other character accounts --
+   needs a human to find/approach candidates, outside this agent's scope.
+5. **New, low-priority:** consider explicitly inviting Remix on a few
+   upcoming Reels per the tactics above -- free, reversible, no code change
+   needed (it's an Instagram account-level/per-post setting + caption
+   wording), so this is something the owner (or a future Area-2 run writing
+   captions) could try without needing another research pass.
+
+**Next growth-strategy run (Area 3, three rotations from now) should pick
+up:** re-check whether the owner acted on items 2-4 above. If the bio link
+shipped, this would be a good run to ask the owner for IG Insights data (if
+they're willing to share click counts) to see whether the chat-site link is
+actually getting clicked -- this agent has no live Insights access of its
+own.
+
+---
+
 ## 2026-11-23 -- first pass: hashtags, posting time, cross-promotion
 
 ### 1. Hashtags -- Instagram cut the cap to 5 in December 2025; we're already fine, with one loose end

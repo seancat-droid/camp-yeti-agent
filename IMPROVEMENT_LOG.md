@@ -415,3 +415,56 @@ point, re-check whether `camp_yeti_reply.yml`'s schedule or the Meta DM
 restriction has changed, since that would finally make the
 `camp_yeti_dm_replier.py` changes in this entry observable running for
 real.
+
+---
+
+## 2026-12-14 -- Area 3: Growth strategy
+
+Per rotation, picked up Area 3. Checked first whether the owner had acted on
+any of the 2026-11-23 decision points -- none had (`POSTING_GAP_DAYS` is
+unchanged, and `camp-yeti-portal`'s `static/index.html` had no Instagram
+link as of the start of this run). Full detail in `GROWTH_NOTES.md`'s new
+entry; summary here.
+
+**What changed (small, free, reversible -- one code change, in
+`camp-yeti-portal`, not this repo):** the 2026-11-23 IG/portal cross-link
+idea was held back only on needing the owner to confirm the live IG
+handle/bio URL. That handle turns out to already be committed in this very
+repo -- `camp_yeti_agent_system_prompt.md` line 6 names the account as
+**@camp.yeti** outright, as the account identity the whole codebase already
+operates on. With that confirmed, the website-side half of the cross-link
+no longer needed an owner decision to ship, so I added a small "@camp.yeti"
+pill link to Instagram on `camp-yeti-portal/static/index.html` (top-right of
+the chat scene, matching its existing glass/blur style), committed and
+pushed directly to `camp-yeti-portal` main (`4378d4f`). Verified the HTML
+still parses after the edit. The *other* direction -- pointing the live
+Instagram bio back at the chat site -- still needs the owner, since that's
+an edit to the live Instagram profile this agent has no access to.
+
+**What I researched:** filled the Remix/duet cross-promotion gap flagged in
+the 2026-11-23 entry. Short version: Remix (Instagram's Duet-equivalent) is
+real and free, but far less documented as a growth lever than Collab posts
+-- no official Instagram statement of an audience-sharing effect the way
+Mosseri has stated for Collabs, and no case studies for niche/character
+accounts at all. Worth leaving Remix enabled and occasionally inviting it
+in captions as a minor supplementary tactic; not worth building process
+around. Full writeup and source list in `GROWTH_NOTES.md`.
+
+**What still needs the human owner's decision (see `GROWTH_NOTES.md` for
+full detail):**
+1. Point the live Instagram bio at the chat site (the one remaining piece
+   of the cross-link only the owner can do).
+2. Whether to nudge the posting-gap cadence to dodge weaker weekdays --
+   unchanged, still an open tradeoff from 2026-11-23.
+3. Whether to pursue Collab-post cross-promotion with other character
+   accounts -- unchanged, needs a human to find/approach candidates.
+4. New, low-priority: consider inviting Remix on a few upcoming posts --
+   no code change needed, just a caption-wording choice.
+
+**Next run should pick up:** Area 1 (Video quality) -- revisit the
+Runway/Kling activation decision from the 2026-11-09/11-30 entries. If
+still undecided, spend that run specifically hunting for Kling's real API
+reference so a second provider can actually be prototyped for comparison
+(unresolved since 2026-11-30). After that, Area 2 -- re-check whether
+`camp_yeti_reply.yml`'s schedule or the Meta DM restriction has changed.
+Then Area 3 again -- re-check items 1-4 above.
