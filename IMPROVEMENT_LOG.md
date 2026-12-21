@@ -468,3 +468,95 @@ reference so a second provider can actually be prototyped for comparison
 (unresolved since 2026-11-30). After that, Area 2 -- re-check whether
 `camp_yeti_reply.yml`'s schedule or the Meta DM restriction has changed.
 Then Area 3 again -- re-check items 1-4 above.
+
+---
+
+## 2026-12-21 -- Area 1: Video quality
+
+Per rotation, picked up Area 1 and cleared the carried-forward item: hunted
+for Kling's real API reference (unresolved since 2026-11-30) and prototyped
+it as a second provider for comparison against Runway.
+
+**What changed (small, free, reversible, in `ai_video_backend.py` and
+`camp_yeti_poster.py` only -- no new secrets, no account created, nothing
+activated):**
+1. Added `_call_kling()` to `ai_video_backend.py`, following the exact same
+   "submit + poll, raise on any failure, caller falls back to local
+   animation" shape as the existing `_call_runway()`. Generalized
+   `build_ai_video_clip()` to take a `provider: str = "runway"` argument and
+   dispatch through a new `_PROVIDER_CALLERS = {"runway": ..., "kling":
+   ...}` map, so adding a provider no longer means touching the
+   chaining/download/concat/mux logic -- just the one `_call_*` function.
+2. `camp_yeti_poster.py`'s `build_video()` now treats
+   `CAMP_YETI_AI_VIDEO_PROVIDER in ("runway", "kling")` as the AI-pipeline
+   trigger (was `== "runway"` only) and passes the provider through to
+   `build_ai_video_clip()`. Still unset everywhere in this repo and the
+   Actions workflows (confirmed: `grep` for
+   `CAMP_YETI_AI_VIDEO_PROVIDER`/`RUNWAY_API_KEY`/`KLING_API_KEY` across
+   `.github/workflows/*.yml` returns nothing), so the live pipeline is
+   unaffected.
+
+**What I found researching Kling's API (this environment still can't reach
+kling.ai, runwayml.com, or any doc-mirror site directly via WebFetch --
+same network wall every prior research run hit; everything below is via
+Claude's web-search tool, which does reach those sites, in snippets that
+were often partial):**
+- Base URL `https://api-singapore.klingai.com` (non-China region), plain
+  `Authorization: Bearer <key>` auth for the *current* API design (an
+  older legacy design instead uses a signed JWT from an access/secret key
+  pair -- not implemented here, since a new integration should target the
+  current design). Create-task endpoint is `POST
+  {base}/image-to-video/kling-3.0` -- model name is part of the URL path,
+  not a body field, unlike Runway.
+- **Pricing correction to the 2026-11-09 entry's table:** Kling's cheaper
+  tiers (Kling 2.6, no audio: ~$0.042-0.07/sec) actually *undercut* Runway
+  Gen-4 Turbo's ~$0.05/sec, and Kling 3.0 Turbo Standard (~$0.112/sec) is
+  only moderately above it -- the original "Kling is pricier" framing was
+  based on older Kling 3.0/O1 non-turbo numbers (~$0.08-0.17/sec) and
+  doesn't hold for Kling's full current lineup. Still priced roughly in the
+  same ballpark as Runway either way; this doesn't change the "is $6-10+/mo
+  worth it at all" question from 2026-11-09, just which vendor would be
+  cheaper if the answer is yes.
+- Request/response shape has real unresolved gaps, flagged in detail in
+  `ai_video_backend.py`'s module docstring and inline comments: the prompt
+  item's exact text field name, the create-task response's task-id field,
+  and the poll response's envelope are all best-guesses from the
+  Kling-compatible ecosystem's common patterns, not confirmed for the
+  `kling-3.0` endpoint specifically. Image input (base64, reusing the
+  existing `_image_to_data_uri` helper) is confirmed supported for other
+  Kling model variants in official docs, giving reasonable confidence it
+  also works here, but not endpoint-specific confirmation either.
+- Net: Kling is prototyped to the same opt-in, never-activated standard as
+  Runway, but with meaningfully more open unknowns in its exact request/
+  response shape than Runway had even at Runway's first prototype. A real
+  test call against a throwaway account would need to happen before either
+  provider is trusted with real money.
+
+Confirmed `python3 -m py_compile` passes on all five `.py` files. Verified
+the new code's failure paths directly (no network calls, since no API keys
+are configured in this environment): `_call_kling()` and `_call_runway()`
+both raise the expected `RuntimeError` when their key env var is unset, and
+`build_ai_video_clip(..., provider="bogus")` raises `ValueError` -- matching
+the exact exception types `camp_yeti_poster.py`'s `build_video()` already
+catches-and-falls-back on, so an unconfigured or unknown provider still
+can never block a post.
+
+**What still needs the human owner's decision:** same open question as
+2026-11-09/11-30, now with a real second option to weigh: whether $6-10+/mo
+(roughly the same range for either vendor's cheaper tiers) is worth it
+over the current free hand-animated pipeline, and if so, which of Runway or
+Kling to sign up for and verify against a live test call before flipping
+`CAMP_YETI_AI_VIDEO_PROVIDER`. Nothing here auto-activates either path.
+
+**Next run should pick up:** Area 2 (Engagement) -- re-check whether
+`camp_yeti_reply.yml`'s schedule or the Meta DM restriction has changed
+since the 2026-12-07 entry, and look for other concrete
+replier/DM-replier/caption-variety improvements. After that, Area 3
+(Growth strategy) -- re-check the 2026-12-14 entry's open items (IG bio
+link, posting-gap cadence, Collab-post outreach, Remix mentions). Then back
+to Area 1 -- if the owner still hasn't decided on Runway vs. Kling vs.
+neither by then, that run should do a real test call against whichever
+vendor seems closest to a decision (needs the owner to have actually signed
+up first, per the hard rule against this agent doing that itself) to
+resolve the request/response-shape unknowns noted above, rather than
+researching a third provider.

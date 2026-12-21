@@ -74,6 +74,84 @@ approach below would still be needed even after an upgrade to gen4.5. Not
 switched to gen4.5 here since its exact credit->USD conversion and full
 field list aren't independently confirmed yet -- gen4_turbo is the safer
 prototype target for now.
+
+2026-12-21: second provider prototyped -- Kling (`_call_kling` below),
+picking up the "hunt for Kling's real API reference" item carried forward
+since 2026-11-30. This environment still can't reach kling.ai, runwayml.com,
+or any third-party API-doc mirror directly (DNS for all of them is outside
+this session's allowed network, same restriction as every prior research
+run hit) -- WebFetch confirmed this again this run. What follows is from
+Claude's web-search tool, which does reach the open web outside this
+session's own network sandbox; snippets are frequently partial/truncated,
+so confidence is lower than a live test call would give, same caveat as the
+Runway section above.
+
+Kling pricing (official + third-party aggregators, Dec 2026): roughly
+**$0.04-0.24/sec** depending on model generation and resolution -- Kling
+2.6 (no audio) is the cheapest found at ~$0.042/sec (720p) to $0.07/sec
+(1080p); Kling 3.0 Turbo Standard is ~$0.112/sec; Kling 3.0 (non-turbo)
+ranges ~$0.084-0.42/sec depending on resolution/audio. So Kling's cheaper
+tiers actually *undercut* Runway Gen-4 Turbo's ~$0.05/sec in some
+configurations, which cuts against the 2026-11-09 log entry's assumption
+that Kling is strictly pricier -- re-check both vendors' current list
+prices before deciding between them; aggregator numbers disagree with each
+other across sources.
+
+Kling API shape, confirmed vs. not:
+  * Base URL: official docs say the non-China endpoint is
+    `https://api-singapore.klingai.com` (moved from `api.klingai.com`).
+    Fairly confident -- stated directly on the official auth/get-started
+    page per search results.
+  * Auth: the *current* API design uses a plain `Authorization: Bearer
+    <key>` header (confirmed on official 2.5-turbo/4.0 doc pages found via
+    search). An *older*, separate "legacy" design instead signs a
+    short-lived JWT from an access-key/secret-key pair -- NOT used here;
+    `_call_kling` only implements the current plain-bearer design, since
+    that's what a new integration should target.
+  * Create-task endpoint: `POST {base}/image-to-video/kling-3.0` (the
+    model name is part of the path, not a body field -- different from
+    Runway's `model` body field). Confirmed via the official 3.0/4.0 doc
+    pages' own example paths in search snippets.
+  * Request body: a `contents` array (one `prompt`-type item, one
+    `first_frame`-type item, optionally a `last_frame`-type item), a
+    `settings` object (`duration`: int seconds -- sources disagree on the
+    valid range, 3-15 claimed for one variant, an official example used
+    10, so this file sticks to 10 as the safe single-call cap already
+    proven out for Runway), and an `options` object (callback URL,
+    external task id, watermark flag). The *exact* key name for the prompt
+    item's text field (`text` vs `prompt`) was NOT confirmed in any search
+    snippet that showed a full example -- `_call_kling` sends both to
+    hedge, which is harmless (an unrecognized extra field should be
+    ignored by a JSON API) but must be checked against a real account
+    before trusting the motion-prompt actually reaches the model.
+  * Image input: official docs for the 2.5-turbo/4.5-preview endpoints say
+    first_frame accepts either a public URL or base64 image data (jpg/jpeg/
+    png) -- base64 means `ai_video_backend`'s existing `_image_to_data_uri`
+    helper can be reused as-is, no new image-hosting step needed. Whether
+    kling-3.0 specifically wants a raw base64 string or a full `data:`
+    URI (sources disagree across providers/models on this exact point) is
+    NOT confirmed -- `_call_kling` sends the full data URI (matching this
+    file's existing Runway convention) and that's the first thing to try
+    fixing if a real test call 400s on the image field.
+  * Create-task response / task id field, and the exact poll response
+    shape: NOT confirmed from any search snippet for kling-3.0
+    specifically. The official docs do confirm a `GET {base}/tasks` query
+    endpoint that takes `task_ids` (or `external_task_ids`), so
+    `_call_kling` polls that shape, but the wrapping envelope
+    (`code`/`message`/`data` is the common pattern across the broader
+    Kling-compatible ecosystem seen in search results, but unverified for
+    this exact endpoint) is a best-guess pending a real test call.
+
+Net: Kling is now prototyped to the same "wire it up, never activate it"
+standard as Runway, but with *more* open unknowns than the Runway path had
+even at Runway's own first prototype -- this file's docs-site fetches kept
+hitting the same network wall Runway's research hit, and search snippets
+for Kling's exact request/response field names were thinner than Runway's.
+Before ever spending money on either: make one real, logged test call
+against a throwaway account and diff the actual response against the
+guesses above. Swapping which provider is "the" AI backend is a one-line
+env var change (`CAMP_YETI_AI_VIDEO_PROVIDER=runway` or `=kling`); nothing
+about `camp_yeti_poster.py` needs to change either way.
 """
 
 import base64
@@ -95,11 +173,19 @@ RUNWAY_API_VERSION = "2024-11-06"  # verify against current docs before activati
 # (see build_ai_video_clip's ffmpeg mux step).
 RUNWAY_RATIO = "832:1104"
 
-# gen4_turbo caps a single generation at 10s; chain up to this many clips
-# (each continuing from the last frame of the one before) to cover longer
+# Kling prototype (see the module docstring above for what's confirmed vs.
+# guessed). Also intentionally unset by default -- same opt-in posture as
+# Runway above.
+KLING_API_KEY = os.environ.get("KLING_API_KEY")
+KLING_API_BASE = "https://api-singapore.klingai.com"
+KLING_MODEL = "kling-3.0"
+
+# Both vendors' single-call duration cap: chain up to this many clips (each
+# continuing from the last frame of the one before) to cover longer
 # targets. 3 is a sanity ceiling -- this account's 16s reel default only
 # ever needs 2.
 MAX_CHAIN_CLIPS = 3
+MAX_SINGLE_CLIP_SECONDS = 10
 
 CONTINUATION_SUFFIX = (
     " Continue the exact same motion seamlessly from this frame -- no new "
@@ -160,6 +246,78 @@ def _call_runway(image_path: Path, motion_prompt: str, duration_seconds: int,
     raise TimeoutError(f"Runway generation for task {task_id} did not finish within {timeout}s")
 
 
+def _call_kling(image_path: Path, motion_prompt: str, duration_seconds: int,
+                 poll_interval: int = 5, timeout: int = 300) -> str:
+    """Submits a Kling image-to-video job and polls until it finishes.
+    Returns the generated video's download URL. Raises on any failure --
+    callers are expected to fall back to the local animation pipeline.
+
+    PROTOTYPE, lower confidence than _call_runway -- see the "Kling API
+    shape, confirmed vs. not" section of this module's docstring for which
+    parts of this request/response shape are independently confirmed from
+    official docs and which are best guesses pending a real test call."""
+    if not KLING_API_KEY:
+        raise RuntimeError(
+            "KLING_API_KEY is not set -- AI video generation is not configured. "
+            "See IMPROVEMENT_LOG.md for what activating this would involve."
+        )
+    duration = min(duration_seconds, MAX_SINGLE_CLIP_SECONDS)
+    headers = {
+        "Authorization": f"Bearer {KLING_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "contents": [
+            # Field name for the prompt item's text is unconfirmed (see
+            # docstring) -- sending both "text" and "prompt" to hedge.
+            {"type": "prompt", "text": motion_prompt, "prompt": motion_prompt},
+            {"type": "first_frame", "url": _image_to_data_uri(image_path)},
+        ],
+        "settings": {"duration": duration},
+        "options": {},
+    }
+    resp = requests.post(
+        f"{KLING_API_BASE}/image-to-video/{KLING_MODEL}", headers=headers, json=body, timeout=30
+    )
+    resp.raise_for_status()
+    created = resp.json()
+    # Response envelope/task-id field unconfirmed for this exact endpoint
+    # (see docstring) -- try the common Kling-ecosystem shapes in order.
+    task_id = (
+        created.get("data", {}).get("task_id")
+        if isinstance(created.get("data"), dict)
+        else None
+    ) or created.get("task_id") or created.get("id")
+    if not task_id:
+        raise RuntimeError(f"Kling create-task response had no recognizable task id: {created}")
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(poll_interval)
+        poll = requests.get(
+            f"{KLING_API_BASE}/tasks", headers=headers, params={"task_ids": task_id}, timeout=30
+        )
+        poll.raise_for_status()
+        data = poll.json()
+        tasks = data.get("data") if isinstance(data.get("data"), list) else [data]
+        task = tasks[0] if tasks else {}
+        status = task.get("task_status") or task.get("status")
+        if status in ("succeed", "succeeded", "SUCCEEDED"):
+            works = task.get("task_result", {}).get("videos") or task.get("output") or []
+            if not works:
+                raise RuntimeError(f"Kling task {task_id} succeeded but returned no video: {task}")
+            return works[0].get("url") if isinstance(works[0], dict) else works[0]
+        if status in ("failed", "FAILED", "cancelled", "CANCELLED"):
+            raise RuntimeError(f"Kling generation {status}: {task}")
+    raise TimeoutError(f"Kling generation for task {task_id} did not finish within {timeout}s")
+
+
+_PROVIDER_CALLERS = {
+    "runway": _call_runway,
+    "kling": _call_kling,
+}
+
+
 def _download(url: str, out_path: Path) -> Path:
     out_path.write_bytes(requests.get(url, timeout=60).content)
     return out_path
@@ -202,21 +360,26 @@ def _concat_videos(clip_paths: list, out_path: Path) -> Path:
 
 
 def build_ai_video_clip(still_frame_path: Path, motion_prompt: str, music_path: Path,
-                         duration_seconds: int, video_width: int, video_height: int) -> Path:
-    """End-to-end: AI-animates still_frame_path, chaining additional clips
-    (each continuing from the last frame of the one before) if
-    duration_seconds exceeds gen4_turbo's single-call 10s cap, downloads and
-    concatenates the (silent) result, pads it to (video_width,
-    video_height), and muxes in music_path as audio, trimmed to
-    duration_seconds. Returns the final mp4 path. Raises on any failure
-    (missing key, API error, network issue, ffmpeg failure) -- the caller in
-    camp_yeti_poster.py catches this and falls back to the local
-    hand-animated pipeline, so a broken or unconfigured AI backend never
-    blocks a post."""
+                         duration_seconds: int, video_width: int, video_height: int,
+                         provider: str = "runway") -> Path:
+    """End-to-end: AI-animates still_frame_path via the given provider
+    ("runway" or "kling"), chaining additional clips (each continuing from
+    the last frame of the one before) if duration_seconds exceeds the
+    provider's single-call ~10s cap, downloads and concatenates the
+    (silent) result, pads it to (video_width, video_height), and muxes in
+    music_path as audio, trimmed to duration_seconds. Returns the final mp4
+    path. Raises on any failure (missing key, API error, network issue,
+    ffmpeg failure) -- the caller in camp_yeti_poster.py catches this and
+    falls back to the local hand-animated pipeline, so a broken or
+    unconfigured AI backend never blocks a post."""
+    caller = _PROVIDER_CALLERS.get(provider)
+    if caller is None:
+        raise ValueError(f"Unknown AI video provider {provider!r} -- expected one of {list(_PROVIDER_CALLERS)}")
+
     work_dir = Path(tempfile.mkdtemp(prefix="camp-yeti-ai-"))
 
-    first_seconds = min(duration_seconds, 10)
-    video_url = _call_runway(still_frame_path, motion_prompt, first_seconds)
+    first_seconds = min(duration_seconds, MAX_SINGLE_CLIP_SECONDS)
+    video_url = caller(still_frame_path, motion_prompt, first_seconds)
     clip_paths = [_download(video_url, work_dir / "clip_0.mp4")]
 
     remaining = duration_seconds - first_seconds
@@ -224,8 +387,8 @@ def build_ai_video_clip(still_frame_path: Path, motion_prompt: str, music_path: 
     while remaining > 0.5 and clip_index < MAX_CHAIN_CLIPS:
         last_frame_path = work_dir / f"frame_{clip_index}.jpg"
         _extract_last_frame(clip_paths[-1], last_frame_path)
-        next_seconds = min(remaining, 10)
-        video_url = _call_runway(last_frame_path, motion_prompt + CONTINUATION_SUFFIX, next_seconds)
+        next_seconds = min(remaining, MAX_SINGLE_CLIP_SECONDS)
+        video_url = caller(last_frame_path, motion_prompt + CONTINUATION_SUFFIX, next_seconds)
         clip_paths.append(_download(video_url, work_dir / f"clip_{clip_index}.mp4"))
         remaining -= next_seconds
         clip_index += 1

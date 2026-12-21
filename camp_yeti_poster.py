@@ -933,7 +933,7 @@ def build_video(image_text: str, pillar: str = None, music_path: Path = None) ->
     a missing key, a vendor outage, a rate limit -- so an opt-in prototype
     can never be the reason a post doesn't go out. This is the only
     function main() should call to get a video."""
-    if AI_VIDEO_PROVIDER == "runway":
+    if AI_VIDEO_PROVIDER in ("runway", "kling"):
         try:
             import ai_video_backend
             still_path = render_text_card_image(image_text, pillar)
@@ -953,6 +953,7 @@ def build_video(image_text: str, pillar: str = None, music_path: Path = None) ->
                 duration_seconds=TARGET_REEL_DURATION_SECONDS,
                 video_width=VIDEO_WIDTH,
                 video_height=VIDEO_HEIGHT,
+                provider=AI_VIDEO_PROVIDER,
             )
         except Exception as e:
             print(f"[ai-video] {AI_VIDEO_PROVIDER} generation failed ({e}); falling back to local animation.")
