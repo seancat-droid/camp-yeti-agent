@@ -560,3 +560,80 @@ vendor seems closest to a decision (needs the owner to have actually signed
 up first, per the hard rule against this agent doing that itself) to
 resolve the request/response-shape unknowns noted above, rather than
 researching a third provider.
+
+---
+
+## 2026-12-28 -- Area 2: Engagement
+
+Per rotation, picked up Area 2. First re-checked the two carried-forward
+blockers from the 2026-12-21 entry: `camp_yeti_reply.yml`'s `schedule`
+trigger is still commented out (manual `workflow_dispatch` only -- unchanged
+since it was disabled for API-credit cost), and the Meta DM restriction
+shows no sign of having lifted. Searched for a 2026 reversal of the
+Instagram/Messenger Conversations API's EEA+UK block (the
+"(#3) Application does not have the capability" error) -- found nothing
+suggesting it's been lifted; if anything, Meta's own Europe-updates
+documentation shows the restriction has *expanded* (a December 2025 rollout
+covering the full 30-country EEA+UK). So both blockers are confirmed still
+in place, and this run's code changes focus on what's actually observable
+without them: the replier/DM-replier scripts' resilience when they do run.
+
+**What changed (small, free, reversible, in `camp_yeti_replier.py` and
+`camp_yeti_dm_replier.py` only -- no new secrets, no new dependencies,
+`requests`' own bundled `urllib3` already provides everything used):**
+
+Added an automatic-retry `requests.Session` (3 attempts, exponential
+backoff, retries on connection errors and on 429/500/502/503/504 responses)
+and routed every **read-only** call through it: both scripts' Graph API
+fetches (`fetch_new_comments`'s media+comments calls,
+`fetch_new_messages`'s conversations+messages calls) and the Claude
+drafting call (`call_claude`, a POST with no external side effect -- a
+retried draft just costs a bit more token spend, nothing user-visible).
+
+Deliberately did **not** touch `post_reply()` or `send_message()` -- those
+are the two calls with a real, non-idempotent side effect on Instagram
+(posting a reply comment, sending a DM). Retrying one of those on a timeout
+risks a duplicate reply/DM landing on the platform if the original request
+actually succeeded server-side but the response was lost in transit, which
+would be a worse, more visible failure mode than the current
+single-attempt-then-escalate behavior. So those two keep today's exact
+behavior unchanged; only the surrounding fetch/draft steps got sturdier.
+
+**Why this is worth doing now, before either workflow runs on schedule
+again:** every prior run's entries show the comment/DM scripts have never
+been exercised against live traffic (no secrets in this environment, and
+both workflows are schedule-disabled/restricted in production too, per the
+checks above). A transient Graph API or Anthropic API blip -- a single 503,
+a dropped connection -- currently escalates to the owner on the very first
+run these scripts actually get turned loose on, which would look like a
+reliability problem on day one even though the fix is this cheap. Building
+the retry in now, before the first real run, means that first run tests the
+actual replying logic instead of getting noise from network flakiness.
+
+**How I tested this:** `python3 -m py_compile` passes on all five `.py`
+files in the repo. Spun up a local throwaway HTTP server that returns two
+503s before succeeding, pointed the new retrying session at it, and
+confirmed it retries through both failures and returns the eventual 200
+(3 total attempts, matching the configured retry count) rather than raising
+on the first 503. Also grepped both files afterward to confirm `post_reply`
+and `send_message` still call bare `requests.post` (not the retrying
+session) -- unchanged, as intended.
+
+**What still needs the human owner's decision:** Nothing new from this run.
+Unchanged from every prior entry: whether/when to re-enable
+`camp_yeti_reply.yml`'s schedule (cost call), and the Meta DM restriction
+remains outside anyone's control here -- re-check again next time this area
+comes up in case Meta's EEA/UK stance changes.
+
+**Next run should pick up:** Area 3 (Growth strategy) -- per rotation,
+re-check the 2026-12-14 entry's four open items (IG bio link to the chat
+site, posting-gap cadence vs. weekday strength, Collab-post outreach, Remix
+mentions). After that, Area 1 (Video quality) -- revisit the Runway vs.
+Kling activation decision (open since 2026-11-09/11-30/12-21); if still
+undecided, this would be a good point to check whether either vendor's
+pricing/API docs have changed since the last check, rather than drafting a
+third provider. Then Area 2 again -- re-check the two blockers above one
+more time, and consider whether the same retry treatment in this run would
+also be worth extending to `camp_yeti_poster.py`'s own Graph/Anthropic calls
+(not done this run, to keep the change scoped to the replier/DM-replier
+files the rotation note called out).

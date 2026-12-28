@@ -20,6 +20,8 @@ import json
 import datetime
 import requests
 from pathlib import Path
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from camp_yeti_escalations import notify_owner as _notify_owner
 
@@ -46,6 +48,21 @@ MESSAGES_PER_CONVERSATION_LIMIT = 20  # only the tail of each conversation needs
 # margin over how long that realistically takes.
 HANDLED_ID_RETENTION_DAYS = 120
 
+# Retries transient failures (connection blips, 429/5xx) before giving up --
+# used only for read-only fetches and the Claude drafting call, never for
+# send_message(), so a flaky network can't turn into a duplicate DM sent to
+# the same person. Without this, a single transient Graph API or Anthropic
+# API hiccup escalates to the owner immediately even though the very next
+# run would have worked fine. Mirrors camp_yeti_replier.py's same fix.
+_RETRY = Retry(
+    total=3,
+    backoff_factor=1,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=["GET", "POST"],
+)
+_session = requests.Session()
+_session.mount("https://", HTTPAdapter(max_retries=_RETRY))
+
 
 def _raise_with_body(resp: requests.Response):
     try:
@@ -55,7 +72,7 @@ def _raise_with_body(resp: requests.Response):
 
 
 def call_claude(system_prompt: str, user_prompt: str) -> str:
-    resp = requests.post(
+    resp = _session.post(
         "https://api.anthropic.com/v1/messages",
         headers={
             "x-api-key": ANTHROPIC_API_KEY,
@@ -104,7 +121,7 @@ def fetch_new_messages() -> list:
     conversations, excluding messages we sent ourselves (from.id ==
     META_IG_BUSINESS_ID). Each message dict is annotated with sender_id so a
     reply can be sent to the right person."""
-    conversations_resp = requests.get(
+    conversations_resp = _session.get(
         f"{GRAPH_BASE}/{META_IG_BUSINESS_ID}/conversations",
         params={
             "platform": "instagram",
@@ -118,7 +135,7 @@ def fetch_new_messages() -> list:
 
     messages = []
     for convo in conversations:
-        messages_resp = requests.get(
+        messages_resp = _session.get(
             f"{GRAPH_BASE}/{convo['id']}",
             params={
                 "fields": f"messages.limit({MESSAGES_PER_CONVERSATION_LIMIT}){{id,from,message}}",
