@@ -37,7 +37,14 @@ def face():
         try:return "https://www.facebook.com"+call("GET",i,fields="permalink_url")["permalink_url"]
         except Exception:pass
     return "posted, id "+i
-if sys.argv[1]=="check":
+def link():
+    for m in call("GET",f"{PG}/posts",fields="message,permalink_url",limit=10)["data"]:
+        if MARK in (m.get("message") or ""):return "already up "+m["permalink_url"]
+    i=call("POST",f"{PG}/feed",message=FB,link="https://camp-yeti-game.onrender.com/")["id"];return call("GET",i,fields="permalink_url")["permalink_url"]
+if sys.argv[1]=="facebook":
+    try:print("FACEBOOK",link())
+    except Exception as e:print("FACEBOOK problem:",str(e)[:400]);sys.exit(1)
+elif sys.argv[1]=="check":
     print("caption:\n"+ig_caption());container();print("REHEARSAL OK: Instagram accepted the video. Nothing was published.");call("GET",f"{PG}/videos",limit=1);print("Facebook page reachable.")
 else:
     bad=0
