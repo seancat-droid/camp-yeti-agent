@@ -1,0 +1,21 @@
+# Read only: confirms the saved Page token still works. Publishes nothing.
+name: game-check
+on:
+  push:
+    branches: [game-post]
+    paths: [".github/workflows/game_check.yml"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          T: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+          IG: ${{ secrets.META_IG_BUSINESS_ID }}
+          PG: ${{ secrets.META_PAGE_ID }}
+        run: |
+          B=https://graph.facebook.com/v20.0
+          echo "instagram:"; curl -s -G "$B/$IG" --data-urlencode "fields=username,followers_count,media_count,biography,website" --data-urlencode "access_token=$T" | jq '{username,followers_count,media_count,biography,website,error:.error.message}'
+          echo "facebook:"; curl -s -G "$B/$PG" --data-urlencode "fields=name,link,followers_count" --data-urlencode "access_token=$T" | jq '{name,link,followers_count,error:.error.message}'
+          echo "posts left today:"; curl -s -G "$B/$IG/content_publishing_limit" --data-urlencode "access_token=$T" | jq '{data,error:.error.message}'
