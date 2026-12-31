@@ -3,7 +3,7 @@ python post.py check   -> asks Instagram to process the video, publishes nothing
 python post.py publish -> publishes once; refuses if it is already up"""
 import json,os,sys,time,requests
 B="https://graph.facebook.com/v20.0";T=os.environ["META_PAGE_ACCESS_TOKEN"];IG=os.environ["META_IG_BUSINESS_ID"];PG=os.environ["META_PAGE_ID"]
-VIDEO="https://github.com/seancat-droid/camp-yeti-agent/releases/download/game-new-year/camp-yeti-new-year.mp4"
+VIDEO="https://camp-yeti-game.onrender.com/trailer.mp4"
 MARK="My New Year gift to you, darling. I made a game."
 BODY=MARK+"\n\nMy exes want my martini. They cannot have it. Hire a gnome, a dog and a tuba. Beat every ex. Bring back the colour. Then fight your friends for an island.\n\nIt is free and there is nothing to download. "
 ASK="\n\nWhich ex are you leaving in 2026?"
