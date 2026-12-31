@@ -1,0 +1,32 @@
+# One off: rehearses now, then posts at 19:00 UK on 31 December 2026. Cancel the run to stop it.
+name: game-post
+on:
+  push:
+    branches: [game-post]
+    paths: [".github/workflows/game_post.yml"]
+concurrency: {group: game-post, cancel-in-progress: true}
+permissions: {contents: read}
+env:
+  META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+  META_IG_BUSINESS_ID: ${{ secrets.META_IG_BUSINESS_ID }}
+  META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
+  WHEN: "2026-12-31T19:00:00Z"
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests && python game_post/post.py check
+  wait1:
+    needs: rehearse
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - run: s=$(( $(date -d "$WHEN" +%s) - $(date +%s) - 60 )); [ $s -gt 18000 ] && s=18000; [ $s -gt 0 ] && sleep $s; date
+  post:
+    needs: wait1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests; s=$(( $(date -d "$WHEN" +%s) - $(date +%s) )); [ $s -gt 0 ] && sleep $s; date; python game_post/post.py publish
