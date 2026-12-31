@@ -19,3 +19,4 @@ jobs:
           echo "instagram:"; curl -s -G "$B/$IG" --data-urlencode "fields=username,followers_count,media_count,biography,website" --data-urlencode "access_token=$T" | jq '{username,followers_count,media_count,biography,website,error:.error.message}'
           echo "facebook:"; curl -s -G "$B/$PG" --data-urlencode "fields=name,link,followers_count" --data-urlencode "access_token=$T" | jq '{name,link,followers_count,error:.error.message}'
           echo "posts left today:"; curl -s -G "$B/$IG/content_publishing_limit" --data-urlencode "access_token=$T" | jq '{data,error:.error.message}'
+# checked again 2026-12-31T10:19
